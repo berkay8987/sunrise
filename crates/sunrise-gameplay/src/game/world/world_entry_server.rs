@@ -248,6 +248,44 @@ impl crate::game::ServerGame<'_> {
         ));
     }
 
+    /// The resource root's own `sulfur_cube_archetype` files as the world's archetypes, for tests
+    /// that boot a game without opening a world (#7455): a world's entry installs them from its
+    /// tables (`install_registry_snapshots`), and without them every cube body reads as the
+    /// default one.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_root_sulfur_cube_archetypes(&self) {
+        let dir = self
+            .common
+            .options
+            .resources
+            .join("data/minecraft/sulfur_cube_archetype");
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let mut files: Vec<(String, serde_json::Value)> = entries
+            .filter_map(|entry| {
+                let path = entry.unwrap().path();
+                (path.extension().and_then(|e| e.to_str()) == Some("json")).then(|| {
+                    let id = format!("minecraft:{}", path.file_stem().unwrap().to_string_lossy());
+                    let value =
+                        serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap())
+                            .unwrap();
+                    (id, value)
+                })
+            })
+            .collect();
+        // Registry order is the ids' order, as the world's packed registry lists them.
+        files.sort_by(|a, b| a.0.cmp(&b.0));
+        let entries: Vec<(String, &serde_json::Value)> = files
+            .iter()
+            .map(|(id, value)| (id.clone(), value))
+            .collect();
+        sunrise_sim::mobs::sulfur_cube::install(sunrise_sim::mobs::sulfur_cube::build(
+            &entries,
+            &self.common.res.items().item_tags,
+        ));
+    }
+
     /// The resource root's own `block_transformer` files as the world's registry, for tests that
     /// boot a game without opening a world.
     #[cfg(any(test, feature = "test-support"))]
