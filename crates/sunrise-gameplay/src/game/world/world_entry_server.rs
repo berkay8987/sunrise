@@ -442,15 +442,7 @@ impl crate::game::ServerGame<'_> {
         // recomputes the pack files it contributes every time.
         let mut contributed = Vec::new();
         self.native_data_pack_files(&mut contributed);
-        let modifier_files = global_loot_modifiers::contributed(&contributed);
-        let data = Arc::new(
-            stack.data_packs(
-                contributed
-                    .into_iter()
-                    .filter(|(key, _)| !key.starts_with("loot_modifiers/"))
-                    .collect(),
-            ),
-        );
+        let data = Arc::new(stack.data_packs(contributed));
         let functions::OverlayFiles {
             files,
             read_errors,
@@ -1035,7 +1027,7 @@ impl crate::game::ServerGame<'_> {
             .loot_modifier_serializers
             .get_or_init(global_loot_modifiers::Serializers::capture);
         let (modifiers, loot_modifier_manager) = serializers.prepare(
-            global_loot_modifiers::files(root, stack, modifier_files),
+            global_loot_modifiers::files(&data),
             &conditions,
             &context,
             &loot,
