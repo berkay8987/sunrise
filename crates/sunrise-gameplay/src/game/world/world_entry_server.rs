@@ -308,11 +308,22 @@ impl crate::game::ServerGame<'_> {
             tables.timelines.clone(),
         );
     }
-    /// Reload the content tables with the world's packs, as
-    /// `/reload` reloads a server's (`ReloadableServerResources`).
+    /// [`Self::prepare_world_reload_from`] a view of its own.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn prepare_world_reload(
         &mut self,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
+        root: &std::path::Path,
+    ) -> Result<PreparedWorldReload> {
+        let data = self.load_data_packs(stack);
+        self.prepare_world_reload_from(stack, data, root)
+    }
+    /// Reload the content tables with the world's packs, as
+    /// `/reload` reloads a server's (`ReloadableServerResources`).
+    pub(in crate::game) fn prepare_world_reload_from(
+        &mut self,
+        stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
+        data: Arc<sunrise_level::datapack::DataPacks>,
         root: &std::path::Path,
     ) -> Result<PreparedWorldReload> {
         let super::condition_reload_state::StagedWorldTables {
@@ -323,7 +334,7 @@ impl crate::game::ServerGame<'_> {
             datapack_vanilla_values,
             data,
             ..
-        } = self.stage_world_tables(stack, true, root)?;
+        } = self.stage_world_tables_from(stack, data, true, root)?;
         let items = tables.as_ref().map_or_else(
             || self.common.res.shared_items(),
             |tables| tables.items.clone(),
@@ -429,20 +440,36 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn server_world_tables(&self) -> Option<&WorldTables> {
         self.server.world_tables.0.as_ref()
     }
-    /// Load the world's data packs' content tables (`None`: the world has no
-    /// packs, and `Resources.rest` stays in use). This re-reads the tables,
-    /// so it runs once per world open and on `/reload`.
+    /// The one merged view of a data load. Asks the native mods for the pack files they
+    /// contribute, which they recompute every load, so a load builds it once and shares it.
+    pub(in crate::game) fn load_data_packs(
+        &mut self,
+        stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
+    ) -> Arc<sunrise_level::datapack::DataPacks> {
+        let mut contributed = Vec::new();
+        self.native_data_pack_files(&mut contributed);
+        Arc::new(stack.data_packs(contributed))
+    }
+    /// [`Self::stage_world_tables_from`] a view of its own, for a load with no reload listeners.
     pub fn stage_world_tables(
         &mut self,
         stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
         reload: bool,
         root: &std::path::Path,
     ) -> Result<super::condition_reload_state::StagedWorldTables> {
-        // The ask of this load, both here and on `/reload`: a native mod
-        // recomputes the pack files it contributes every time.
-        let mut contributed = Vec::new();
-        self.native_data_pack_files(&mut contributed);
-        let data = Arc::new(stack.data_packs(contributed));
+        let data = self.load_data_packs(stack);
+        self.stage_world_tables_from(stack, data, reload, root)
+    }
+    /// Load the world's data packs' content tables (`None`: the world has no
+    /// packs, and `Resources.rest` stays in use) from `data`. This re-reads the
+    /// tables, so it runs once per world open and on `/reload`.
+    pub(in crate::game) fn stage_world_tables_from(
+        &mut self,
+        stack: &sunrise_gameplay_common::game::function_pack_stack::PackStack,
+        data: Arc<sunrise_level::datapack::DataPacks>,
+        reload: bool,
+        root: &std::path::Path,
+    ) -> Result<super::condition_reload_state::StagedWorldTables> {
         let functions::OverlayFiles {
             files,
             read_errors,
